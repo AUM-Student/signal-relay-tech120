@@ -1,0 +1,10 @@
+[browser]
+gatherUsageStats = false
+
+[client]
+toolbarMode = "minimal"
+
+[theme]
+backgroundColor = "#f8f5fa"
+textColor = "#24143a"
+primaryColor = "#6036b0"
