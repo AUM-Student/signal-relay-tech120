@@ -121,11 +121,8 @@ textarea { min-height: 95px; resize: vertical; }
 .badge.alert { color: #771638; background: #ffdfec; }
 .empty { padding: 13px; background: var(--paper); border-radius: 8px; }
 .footer { border-top: 1px solid var(--line); padding: 12px 0 20px; color: var(--muted); display: flex; gap: 12px; justify-content: space-between; align-items: center; font-size: 13px; }
-.text-button { background: transparent; border-color: transparent; padding: 4px 7px; }
 #notice { width: min(1320px, 92vw); margin-inline: auto; border-radius: 8px; }
 #notice:not(:empty) { margin-top: 12px; background: var(--plum); color: white; padding: 12px 18px; }
-dialog { border: 1px solid var(--line); border-radius: 12px; color: var(--ink); max-width: min(440px, 95vw); }
-dialog::backdrop { background: #170d2cc4; }
 @media (max-width: 1000px) { .shell { gap: 12px; } .edition { display: none; } }
 @media (max-width: 760px) {
   .shell { justify-content: space-between; flex-wrap: wrap; padding-block: 13px; min-height: 59px; }
@@ -146,3 +143,31 @@ dialog::backdrop { background: #170d2cc4; }
 }
 .embedded main { min-height: auto; }
 button:disabled { opacity: .55; cursor: wait; }
+
+.operations { margin-top: 24px; }
+main:focus { outline: none; }
+#session-controls:empty { display: none; }
+.signout { background: transparent; color: #eee0f7; border-color: #786193; white-space: nowrap; }
+.auth-layout { display: grid; grid-template-columns: minmax(0, 1.15fr) minmax(0, 1fr); gap: 20px; max-width: 1030px; margin: 24px auto 34px; }
+.auth-intro {
+  color: white; border-radius: 16px; min-height: 360px; padding: clamp(24px, 4vw, 56px);
+  display: flex; flex-direction: column; justify-content: center;
+  background: linear-gradient(95deg, #221438, #221438ca 62%, #22143880), url("assets/relay-hero.webp") center right / cover;
+}
+.auth-intro h1 { font-size: clamp(42px, 7vw, 76px); margin: 0 0 14px; color: var(--lime); }
+.auth-intro p:last-child { margin: 0; color: #eee0f7; }
+.auth-layout .panel { align-self: center; }
+.auth-link { margin: 16px 0 0; }
+.auth-link a { color: var(--violet); text-decoration: underline; }
+.support-topics { margin: 0; }
+.support-topics dt { font-weight: 750; }
+.support-topics dd { color: var(--muted); margin: 3px 0 17px; }
+.support-topics dd:last-child { margin-bottom: 0; }
+.admin-toolbar { display: flex; justify-content: flex-end; margin-bottom: 13px; }
+@media (max-width: 1000px) { #session-controls:has(.edition) { display: none; } }
+@media (max-width: 760px) {
+  #session-controls { order: 3; }
+  nav { order: 4; }
+  .auth-layout { grid-template-columns: 1fr; margin: 0; }
+  .auth-intro { min-height: 200px; }
+}

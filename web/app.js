@@ -7,7 +7,14 @@ const AREAS = [
   { route: "dispatch", label: "Dispatch", name: "DispatchAndReturns", color: "#ded0ff", summary: "Check gear out, confirm returns and flag damage." },
   { route: "maintenance", label: "Maintenance", name: "EquipmentMaintenance", color: "#ffe1a0", summary: "Record faults, take gear out of circulation and clear it after service." }
 ];
-const PAGES = [{ route: "overview", label: "Overview" }, ...AREAS, { route: "contact", label: "Contact Us" }];
+const OVERVIEW = { route: "overview", label: "Overview" };
+const CONTACT = { route: "contact", label: "Contact Us", summary: "Ask about rentals, equipment availability, or an existing reservation." };
+const LOGIN = { route: "login", label: "Sign In" };
+const SIGNUP = { route: "signup", label: "Sign Up" };
+const ADMIN = { route: "admin", label: "Admin Panel", caption: "Workspace administration",
+  color: "#def676", summary: "Review staff access requests and manage customer inquiries." };
+const PAGES = [OVERVIEW, ...AREAS, CONTACT, LOGIN, SIGNUP, ADMIN];
+const SERVER_FORMS = new Set(["signin", "signup", "contact"]);
 const CATEGORIES = ["Audio", "Lighting", "Projection", "Staging"];
 const STORAGE_KEY = "tech120.fa26.signal-relay.v1";
 const EMAIL_PATTERN = /^[^\s@]+@[^\s@]+\.[^\s@]+$/;
@@ -16,7 +23,11 @@ const main = document.querySelector("main");
 const nav = document.querySelector("#nav");
 const menu = document.querySelector("#menu");
 const notice = document.querySelector("#notice");
-const dialog = document.querySelector("#confirm");
+const sessionControls = document.querySelector("#session-controls");
+let connected = false;
+let account = null;
+let admin = null;
+let pendingRequest;
 let noteTimer;
 let storageAvailable = true;
 
@@ -48,8 +59,7 @@ function seed() {
     ],
     tickets: [
       { id: "M-103", asset: "LGT-02", issue: "Intermittent pan motor during bench test.", opened: shiftDate(), status: "Open" }
-    ],
-    messages: []
+    ]
   };
 }
 
@@ -66,7 +76,7 @@ function load() {
   }
 }
 
-let data = load();
+let data;
 
 function commit(next) {
   if (storageAvailable) {
@@ -136,8 +146,8 @@ function openTicket(state, asset, issue) {
 }
 
 function badge(label) {
-  const tone = ["Ready", "Closed", "Returned"].includes(label) ? "good"
-    : ["Service hold", "Overdue", "Blocked", "Open"].includes(label) ? "alert" : "";
+  const tone = ["Ready", "Closed", "Returned", "Active", "Resolved"].includes(label) ? "good"
+    : ["Service hold", "Overdue", "Blocked", "Open", "Pending", "Suspended"].includes(label) ? "alert" : "";
   return `<span class="badge ${tone}">${esc(label)}</span>`;
 }
 
@@ -155,7 +165,7 @@ function panel(title, contents) {
 }
 
 function pageHead(page) {
-  const name = page.name ? page.name + "_TECH120_Fa26" : "Signal Relay Support";
+  const name = page.name ? page.name + "_TECH120_Fa26" : page.caption || "Signal Relay Support";
   return `<header class="page-head" style="--signal:${page.color || "#efddff"}">
     <div class="technical">${name}</div><h1>${page.label}</h1><p>${page.summary}</p></header>`;
 }
@@ -205,23 +215,25 @@ function bookingDetails(booking) {
 }
 
 function overview() {
-  const counts = [
+  const counts = account ? [
     ["Catalogued equipment", data.gear.length, "#b690f5"],
     ["Confirmed reservations", data.bookings.filter((item) => item.status === "Reserved").length, "#f082bd"],
     ["Checked out", data.bookings.filter((item) => item.status === "Out").length, "#b4d739"],
     ["Open service tickets", data.tickets.filter((item) => item.status === "Open").length, "#eeb652"]
-  ];
+  ] : [];
+  const primary = account ? ["reservations", "New reservation"] : ["login", "Sign in to operations"];
+  const secondary = account ? ["dispatch", "Open dispatch"] : ["contact", "Contact Us"];
   return `<section class="hero"><div class="hero-copy">
     <p class="eyebrow">Event equipment rental</p>
     <h1>Signal <em>Relay.</em></h1>
     <p>Manage event gear from reservation and dispatch through return and service.</p>
-    <div class="actions"><a class="button primary" href="#reservations">New reservation <span class="diagonal" aria-hidden="true"></span></a>
-    <a class="button secondary" href="#dispatch">Open dispatch</a></div>
+    <div class="actions"><a class="button primary" href="#${primary[0]}">${primary[1]} <span class="diagonal" aria-hidden="true"></span></a>
+    <a class="button secondary" href="#${secondary[0]}">${secondary[1]}</a></div>
     </div></section>
-    <section class="metrics" aria-label="Live operations summary">
+    ${account ? `<section class="metrics" aria-label="Live operations summary">
     ${counts.map(([label, value, color]) => `<div class="metric" style="--signal:${color}"><div class="metric-label">${label}</div><strong>${value}</strong></div>`).join("")}
-    </section>
-    <section><div class="section-title"><h2>Operations</h2><span>Five connected workspaces</span></div>
+    </section>` : ""}
+    <section class="operations"><div class="section-title"><h2>Operations</h2><span>Five connected workspaces</span></div>
     <div class="workflow">${AREAS.map((area) => `<a href="#${area.route}" style="--signal:${area.color}">
       <span class="arrow diagonal" aria-hidden="true"></span>
       <h3>${area.label}</h3><p>${area.summary}</p></a>`).join("")}</div></section>`;
@@ -306,32 +318,81 @@ function maintenancePage() {
 }
 
 function contactPage() {
-  const fields = input("Your name", "name", 'required maxlength="80"') +
-    input("Email address", "email", 'type="email" required maxlength="120"') +
+  const fields = input("Your name", "name", 'required maxlength="80" autocomplete="name"') +
+    input("Email address", "email", 'type="email" required maxlength="120" autocomplete="email"') +
     select("Topic", "topic", [["Rentals", "Rentals"], ["Equipment", "Equipment"], ["Website feedback", "Website feedback"]], "Choose a topic") +
     memo("Message", "message", 1000);
-  const messages = data.messages.map((item) => record(item.topic,
-    [item.id + " · " + item.name + " · " + item.date, item.message], "Recorded"));
-  return split(panel("Contact the project team",
-    '<p>Use fictional details for the demo. Messages are saved in this browser as support records.</p>' +
-    form("contact", fields, "Record message")),
-    panel("Demo support inbox", list(messages, "After submission, your message will appear here.")));
+  return split(panel("Send an inquiry", form("contact", fields, "Submit inquiry")),
+    panel("How can we help?", '<dl class="support-topics"><dt>Rentals</dt><dd>Share your event date and the equipment you need.</dd><dt>Equipment</dt><dd>Ask about a specific unit or include its asset tag.</dd><dt>Existing reservations</dt><dd>Include your reservation reference so the team can find your booking.</dd></dl>'));
+}
+
+function authPage(signup) {
+  const title = signup ? "Create a staff account" : "Sign in to Signal Relay";
+  const name = signup ? input("Full name", "name", 'required maxlength="80" autocomplete="name"') : "";
+  const email = input("Email address", "email", 'type="email" required maxlength="120" autocomplete="username"');
+  const password = input("Password", "password",
+    signup ? 'type="password" required minlength="12" maxlength="128" autocomplete="new-password"'
+      : 'type="password" required maxlength="128" autocomplete="current-password"');
+  const confirm = signup ? input("Confirm password", "confirm", 'type="password" required minlength="12" maxlength="128" autocomplete="new-password"') : "";
+  const hint = signup ? '<p class="hint">Use at least 12 characters. A workspace administrator approves staff access.</p>' : "";
+  const link = signup ? '<a href="#login">Already registered? Sign in</a>' : '<a href="#signup">Need a staff account? Sign up</a>';
+  return `<section class="auth-layout">
+    <div class="auth-intro"><p class="eyebrow">Signal Relay workspace</p><h1>${signup ? "Sign Up" : "Sign In"}</h1>
+    <p>${signup ? "Request access to rental operations." : "Access reservations, dispatch, inventory and service."}</p></div>
+    ${panel(title, form(signup ? "signup" : "signin", name + email + password + confirm + hint,
+      signup ? "Request account" : "Sign in") + `<p class="auth-link">${link}</p>`)}
+    </section>`;
+}
+
+function adminPage() {
+  const staff = admin.accounts.map((item) => {
+    const controls = item.role === "admin" ? "" : action(
+      item.status === "active" ? "Suspend" : item.status === "pending" ? "Approve" : "Reactivate",
+      item.status === "active" ? "suspend" : "activate", item.id
+    );
+    return record(item.name, [item.email, item.role === "admin" ? "Administrator" : "Staff", "Created " + item.created],
+      item.status[0].toUpperCase() + item.status.slice(1), controls);
+  });
+  const inquiries = admin.messages.map((item) => record("SR-" + String(item.id).padStart(4, "0") + " · " + item.topic,
+    [item.name + " · " + item.email, item.created, item.message], item.status === "open" ? "Open" : "Resolved",
+    item.status === "open" ? action("Mark resolved", "resolve", item.id) : ""));
+  return `<div class="admin-toolbar"><button type="button" data-action="refresh">Refresh panel</button></div>` +
+    split(panel("Staff accounts", list(staff, "No staff accounts yet.")),
+      panel("Support inbox", list(inquiries, "No inquiries yet.")));
 }
 
 const VIEWS = {
   overview, clients: clientsPage, inventory: inventoryPage, reservations: reservationsPage,
-  dispatch: dispatchPage, maintenance: maintenancePage, contact: contactPage
+  dispatch: dispatchPage, maintenance: maintenancePage, contact: contactPage,
+  login: () => authPage(false), signup: () => authPage(true), admin: adminPage
 };
 
-function render() {
+function requestedPage() {
   const route = location.hash.slice(1);
-  const page = PAGES.find((item) => item.route === route) || PAGES[0];
+  return PAGES.find((item) => item.route === route) || OVERVIEW;
+}
+
+function render() {
+  const requested = requestedPage();
+  const requiresAccount = AREAS.includes(requested) || requested === ADMIN;
+  const page = requiresAccount && !account ? LOGIN : account && [LOGIN, SIGNUP].includes(requested) ? OVERVIEW : requested;
+  const visible = account ? [OVERVIEW, ...AREAS, CONTACT, ...(account.role === "admin" ? [ADMIN] : [])]
+    : [OVERVIEW, CONTACT, LOGIN, SIGNUP];
   document.title = "Signal Relay | " + page.label;
-  nav.innerHTML = PAGES.map(({ route, label }) => `<a href="#${route}"${route === page.route ? ' aria-current="page"' : ""}>${label}</a>`).join("");
-  const storageWarning = storageAvailable ? "" : '<p class="empty" role="status">Browser storage is unavailable. Records last only until this page reloads.</p>';
-  const heading = page.route === "overview" ? "" : pageHead(page.route === "contact"
-    ? { ...page, summary: "Record a rental inquiry or share feedback in the demo support inbox." }
-    : page);
+  nav.innerHTML = visible.map(({ route, label }) => `<a href="#${route}"${route === page.route ? ' aria-current="page"' : ""}>${label}</a>`).join("");
+  sessionControls.innerHTML = account ? `<button class="signout" type="button" data-action="signout" title="${esc(account.email)}">Sign out</button>`
+    : '<span class="edition">TECH 120 <b>•</b> FA26</span>';
+  if (!connected) {
+    main.innerHTML = embedded ? '<p class="empty" role="status">Connecting to the workspace…</p>'
+      : '<p class="empty">Start the application through Streamlit to access the workspace.</p>';
+    return;
+  }
+  if (page === ADMIN && !admin) {
+    main.innerHTML = pageHead(ADMIN) + '<p class="empty">Administrator access is required.</p>';
+    return;
+  }
+  const storageWarning = account && !storageAvailable ? '<p class="empty" role="status">Browser storage is unavailable. Rental records are kept for this visit.</p>' : "";
+  const heading = [OVERVIEW, LOGIN, SIGNUP].includes(page) ? "" : pageHead(page);
   main.innerHTML = storageWarning + heading + VIEWS[page.route]();
   if (page.route === "reservations") updateOptions(main.querySelector("form"));
 }
@@ -423,12 +484,6 @@ const SUBMIT = {
     ticket.resolution = resolution;
     ticket.closed = shiftDate();
     return id + " closed. Equipment released.";
-  },
-  contact(state, { name, email, topic, message }) {
-    validEmail(email);
-    const id = nextId(state, "C");
-    state.messages.unshift({ id, name, email, topic, message, date: shiftDate() });
-    return "Message " + id + " recorded in the demo support inbox.";
   }
 };
 
@@ -454,6 +509,7 @@ const ACTION = {
 };
 
 async function changeState(operation) {
+  await request("authorize");
   function apply() {
     const next = structuredClone(storageAvailable ? load() : data);
     const message = operation(next);
@@ -475,15 +531,27 @@ main.addEventListener("submit", async (event) => {
   const button = activeForm.querySelector('[type="submit"]');
   try {
     const values = Object.fromEntries(
-      [...new FormData(activeForm)].map(([key, value]) => [key, value.trim()])
+      [...new FormData(activeForm)].map(([key, value]) => [key, ["password", "confirm"].includes(key) ? value : value.trim()])
     );
     if ([...activeForm.querySelectorAll("[required]")].some((field) => !values[field.name])) {
       throw new Error("Complete all required fields and select available options.");
     }
     button.disabled = true;
-    await changeState((state) => SUBMIT[activeForm.dataset.form](state, values));
+    const method = activeForm.dataset.form;
+    if (SERVER_FORMS.has(method)) {
+      const reply = await request(method, values);
+      if (reply.route) openRoute(reply.route);
+      else activeForm.reset();
+      notify(reply.message);
+    } else {
+      await changeState((state) => SUBMIT[method](state, values));
+    }
   } catch (error) {
-    errorBox.textContent = error.message;
+    if (errorBox.isConnected) errorBox.textContent = error.message;
+    else notify(error.message);
+    if (activeForm.elements.password) activeForm.elements.password.value = "";
+    if (activeForm.elements.confirm) activeForm.elements.confirm.value = "";
+  } finally {
     button.disabled = false;
   }
 });
@@ -500,35 +568,34 @@ function toggleMenu(open) {
 
 menu.addEventListener("click", () => toggleMenu(menu.getAttribute("aria-expanded") !== "true"));
 
+function openRoute(route) {
+  history.replaceState(null, "", "#" + route);
+  toggleMenu(false);
+  render();
+  main.focus({ preventScroll: true });
+}
+
 document.addEventListener("click", async (event) => {
   const button = event.target.closest("[data-action]");
   if (!button) return;
   const method = button.dataset.action;
-  if (method === "reset") {
-    document.querySelector("#dialog-title").textContent = "Reset demo data?";
-    document.querySelector("#dialog-body").textContent = "This removes the records you entered in this browser and restores examples dated around today.";
-    dialog.returnValue = "cancel";
-    dialog.showModal();
-    return;
-  }
   button.disabled = true;
   try {
-    await changeState((state) => ACTION[method](state, button.dataset.id));
+    if (Object.hasOwn(ACTION, method)) {
+      await changeState((state) => ACTION[method](state, button.dataset.id));
+      return;
+    }
+    const id = Number(button.dataset.id);
+    const reply = ["activate", "suspend"].includes(method)
+      ? await request("setAccount", { id, status: method === "activate" ? "active" : "suspended" })
+      : await request(method, { id });
+    if (reply.route) openRoute(reply.route);
+    else render();
+    if (reply.message) notify(reply.message);
   } catch (error) {
     notify(error.message);
+  } finally {
     button.disabled = false;
-  }
-});
-
-dialog.addEventListener("close", async () => {
-  if (dialog.returnValue !== "confirm") return;
-  try {
-    await changeState((state) => {
-      Object.assign(state, seed());
-      return "Demo data restored.";
-    });
-  } catch (error) {
-    notify(error.message);
   }
 });
 
@@ -548,22 +615,55 @@ window.addEventListener("hashchange", () => {
 });
 
 window.addEventListener("storage", (event) => {
-  if (event.key === STORAGE_KEY && event.newValue) {
+  if (account && event.key === STORAGE_KEY && event.newValue) {
     data = JSON.parse(event.newValue);
     render();
   }
 });
 
+function send(type, fields = {}) {
+  window.parent.postMessage({ isStreamlitMessage: true, type, ...fields }, location.origin);
+}
+
+function request(action, fields = {}) {
+  if (!connected) return Promise.reject(new Error("The workspace is unavailable."));
+  if (pendingRequest) return Promise.reject(new Error("Please wait for the current request to finish."));
+  return new Promise((resolve, reject) => {
+    const id = crypto.randomUUID();
+    const timer = setTimeout(() => {
+      pendingRequest = undefined;
+      reject(new Error("The request did not finish. Check your connection and refresh the page."));
+    }, 18000);
+    pendingRequest = { id, resolve, reject, timer };
+    send("streamlit:setComponentValue", { value: { id, action, fields }, dataType: "json" });
+  });
+}
+
 render();
 
 if (embedded) {
   document.documentElement.classList.add("embedded");
-  const send = (type, fields = {}) => window.parent.postMessage(
-    { isStreamlitMessage: true, type, ...fields }, "*"
-  );
   const resize = () => send("streamlit:setFrameHeight", { height: Math.ceil(document.body.getBoundingClientRect().height) });
   window.addEventListener("message", (event) => {
-    if (event.source === window.parent && event.data?.type === "streamlit:render") resize();
+    if (event.origin !== location.origin || event.source !== window.parent || event.data?.type !== "streamlit:render") return;
+    const { account: current, admin: currentAdmin, reply } = event.data.args;
+    const accountChanged = account?.id !== current?.id;
+    account = current;
+    admin = currentAdmin;
+    if (accountChanged && account) data = load();
+    if (!connected || accountChanged) {
+      connected = true;
+      if (accountChanged && !account) openRoute("login");
+      else render();
+    }
+    if (pendingRequest && reply?.id === pendingRequest.id) {
+      const { resolve, reject, timer } = pendingRequest;
+      clearTimeout(timer);
+      pendingRequest = undefined;
+      if (reply.ok) resolve(reply);
+      else reject(new Error(reply.message));
+    }
+    resize();
   });
   send("streamlit:componentReady", { apiVersion: 1 });
   new ResizeObserver(resize).observe(document.body);
